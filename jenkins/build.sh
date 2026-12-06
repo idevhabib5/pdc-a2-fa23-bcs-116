@@ -14,16 +14,22 @@ HOST_PORT="${HOST_PORT:-8000}"
 BATCH_SLUG="${BATCH_SLUG:-fa23-bcs-116-food101-batches}"
 CKPT_SLUG="${CKPT_SLUG:-fa23-bcs-116-food101-checkpoints}"
 KERNEL_SLUG="${KERNEL_SLUG:-fa23-bcs-116-food101-train}"
-KAGGLE_USERNAME="${KAGGLE_USERNAME:?Set KAGGLE_USERNAME}"
 WORKSPACE="${WORKSPACE:-$(pwd)}"
 BUILD_NUMBER="${BUILD_NUMBER:-0}"
 
-export KAGGLE_USERNAME KAGGLE_KEY
 mkdir -p "$HOME/.kaggle"
-if [[ ! -f "$HOME/.kaggle/kaggle.json" ]]; then
-  printf '{"username":"%s","key":"%s"}\n' "$KAGGLE_USERNAME" "${KAGGLE_KEY:?Set KAGGLE_KEY}" > "$HOME/.kaggle/kaggle.json"
+# Prefer an existing kaggle.json (Jenkins home), else build from env vars.
+if [[ -f "$HOME/.kaggle/kaggle.json" ]]; then
+  :
+elif [[ -n "${KAGGLE_USERNAME:-}" && -n "${KAGGLE_KEY:-}" ]]; then
+  printf '{"username":"%s","key":"%s"}\n' "$KAGGLE_USERNAME" "$KAGGLE_KEY" > "$HOME/.kaggle/kaggle.json"
   chmod 600 "$HOME/.kaggle/kaggle.json"
+else
+  echo "Missing Kaggle credentials. Place /var/lib/jenkins/.kaggle/kaggle.json or set KAGGLE_USERNAME/KAGGLE_KEY."
+  exit 1
 fi
+KAGGLE_USERNAME="${KAGGLE_USERNAME:-$(python3 -c 'import json,os; print(json.load(open(os.path.expanduser("~/.kaggle/kaggle.json")))["username"])')}"
+export KAGGLE_USERNAME KAGGLE_KEY
 
 cd "$WORKSPACE"
 
