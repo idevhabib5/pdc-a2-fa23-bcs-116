@@ -33,9 +33,9 @@ echo "$CHANGED"
 BATCH_FILE=""
 while IFS= read -r f; do
   [[ -z "$f" ]] && continue
-  if [[ "$f" == data/*.csv ]]; then
-    BATCH_FILE="$f"
-  fi
+  case "$f" in
+    data/*.csv) BATCH_FILE="$f" ;;
+  esac
 done <<< "$CHANGED"
 
 if [[ -z "$BATCH_FILE" ]]; then
