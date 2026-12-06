@@ -18,8 +18,10 @@ secrets/
 .agent-tools/
 app/model.pt
 !app/metrics.json
-data/*.csv
-!data/.gitkeep
+# Keep data/*.csv trackable so Jenkins/grader pushes work.
+# Ignore only local upload caches:
+.kaggle_upload/
+.kaggle_output/
 *.log
 report_screenshots/
 FA23-BCS-116.pdf
