@@ -239,7 +239,19 @@ def main() -> None:
 
     n_gpus = torch.cuda.device_count()
     print(f"GPU count: {n_gpus}")
-    assert n_gpus >= 1, "GPU required"
+    print(f"torch.cuda.is_available={torch.cuda.is_available()}")
+    print(f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES')}")
+    try:
+        import subprocess
+
+        print(subprocess.getoutput("nvidia-smi || true"))
+    except Exception as exc:  # noqa: BLE001
+        print("nvidia-smi failed:", exc)
+    if n_gpus < 1:
+        raise RuntimeError(
+            "No GPU visible. Enable GPU/T4x2 on the kernel (accelerator=NvidiaTeslaT4) "
+            "and ensure the Kaggle account is phone-verified with GPU quota remaining."
+        )
     device = torch.device("cuda")
 
     food_dir = find_food101()

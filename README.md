@@ -30,10 +30,12 @@ Live app (EC2): `http://13.211.87.246:8000`
 ## Docker
 
 ```bash
-docker build -t pdc/fa23-bcs-116-food101:latest .
-docker push pdc/fa23-bcs-116-food101:latest
-docker run -d --restart always --name food101 -p 8000:8000 pdc/fa23-bcs-116-food101:latest
+docker build -t habiiib/fa23-bcs-116-food101:latest .
+docker push habiiib/fa23-bcs-116-food101:latest
+docker run -d --restart always --name food101 -p 8000:8000 habiiib/fa23-bcs-116-food101:latest
 ```
+
+Docker Hub image: `habiiib/fa23-bcs-116-food101` (`:latest` and `:build-N`).
 
 ## Kaggle training
 

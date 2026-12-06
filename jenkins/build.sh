@@ -8,7 +8,7 @@
 set -euo pipefail
 
 APP_URL="${APP_URL:-http://127.0.0.1:8000}"
-IMAGE_NAME="${IMAGE_NAME:-pdc/fa23-bcs-116-food101}"
+IMAGE_NAME="${IMAGE_NAME:-habiiib/fa23-bcs-116-food101}"
 CONTAINER_NAME="${CONTAINER_NAME:-food101}"
 HOST_PORT="${HOST_PORT:-8000}"
 BATCH_SLUG="${BATCH_SLUG:-fa23-bcs-116-food101-batches}"
@@ -17,6 +17,7 @@ KERNEL_SLUG="${KERNEL_SLUG:-fa23-bcs-116-food101-train}"
 WORKSPACE="${WORKSPACE:-$(pwd)}"
 BUILD_NUMBER="${BUILD_NUMBER:-0}"
 KAGGLE_USERNAME="${KAGGLE_USERNAME:-habiburrehman123}"
+DOCKERHUB_USER="${DOCKERHUB_USER:-habiiib}"
 
 mkdir -p "$HOME/.kaggle"
 # Prefer modern access_token (KGAT_*), then classic kaggle.json, then env vars.
@@ -203,7 +204,7 @@ cp -f "$METRICS_JSON" "$WORKSPACE/app/metrics.json"
 [[ -n "$CLASSES_TXT" && -f "$CLASSES_TXT" ]] && cp -f "$CLASSES_TXT" "$WORKSPACE/app/classes.txt"
 
 echo "==> Docker login / build / push"
-echo "${DOCKERHUB_TOKEN:?Set DOCKERHUB_TOKEN}" | docker login -u "${DOCKERHUB_USER:-pdc}" --password-stdin
+echo "${DOCKERHUB_TOKEN:?Set DOCKERHUB_TOKEN}" | docker login -u "${DOCKERHUB_USER:-habiiib}" --password-stdin
 docker build -t "${IMAGE_NAME}:latest" -t "${IMAGE_NAME}:build-${BUILD_NUMBER}" "$WORKSPACE"
 docker push "${IMAGE_NAME}:latest"
 docker push "${IMAGE_NAME}:build-${BUILD_NUMBER}"
