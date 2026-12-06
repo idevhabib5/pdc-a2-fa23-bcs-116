@@ -16,20 +16,26 @@ CKPT_SLUG="${CKPT_SLUG:-fa23-bcs-116-food101-checkpoints}"
 KERNEL_SLUG="${KERNEL_SLUG:-fa23-bcs-116-food101-train}"
 WORKSPACE="${WORKSPACE:-$(pwd)}"
 BUILD_NUMBER="${BUILD_NUMBER:-0}"
+KAGGLE_USERNAME="${KAGGLE_USERNAME:-habiburrehman123}"
 
 mkdir -p "$HOME/.kaggle"
-# Prefer an existing kaggle.json (Jenkins home), else build from env vars.
-if [[ -f "$HOME/.kaggle/kaggle.json" ]]; then
+# Prefer modern access_token (KGAT_*), then classic kaggle.json, then env vars.
+if [[ -n "${KAGGLE_API_TOKEN:-}" ]]; then
+  printf '%s\n' "$KAGGLE_API_TOKEN" > "$HOME/.kaggle/access_token"
+  chmod 600 "$HOME/.kaggle/access_token"
+  export KAGGLE_API_TOKEN
+elif [[ -f "$HOME/.kaggle/access_token" ]]; then
+  export KAGGLE_API_TOKEN="$(tr -d '\r\n' < "$HOME/.kaggle/access_token")"
+elif [[ -f "$HOME/.kaggle/kaggle.json" ]]; then
   :
-elif [[ -n "${KAGGLE_USERNAME:-}" && -n "${KAGGLE_KEY:-}" ]]; then
+elif [[ -n "${KAGGLE_KEY:-}" ]]; then
   printf '{"username":"%s","key":"%s"}\n' "$KAGGLE_USERNAME" "$KAGGLE_KEY" > "$HOME/.kaggle/kaggle.json"
   chmod 600 "$HOME/.kaggle/kaggle.json"
 else
-  echo "Missing Kaggle credentials. Place /var/lib/jenkins/.kaggle/kaggle.json or set KAGGLE_USERNAME/KAGGLE_KEY."
+  echo "Missing Kaggle credentials. Set KAGGLE_API_TOKEN or place ~/.kaggle/access_token."
   exit 1
 fi
-KAGGLE_USERNAME="${KAGGLE_USERNAME:-$(python3 -c 'import json,os; print(json.load(open(os.path.expanduser("~/.kaggle/kaggle.json")))["username"])')}"
-export KAGGLE_USERNAME KAGGLE_KEY
+export KAGGLE_USERNAME
 
 cd "$WORKSPACE"
 
@@ -99,9 +105,9 @@ while true; do
 done
 
 echo "==> Pushing Kaggle kernel (GPU T4 x2)"
-# Prefer accelerator flag when available
-if kaggle kernels push -h 2>&1 | grep -q accelerator; then
-  kaggle kernels push -p "$WORKSPACE/kaggle" --accelerator nvidiaTeslaT4
+# Prefer accelerator flag when available (CLI spelling: NvidiaTeslaT4)
+if kaggle kernels push -h 2>&1 | grep -qi accelerator; then
+  kaggle kernels push -p "$WORKSPACE/kaggle" --accelerator NvidiaTeslaT4
 else
   kaggle kernels push -p "$WORKSPACE/kaggle"
 fi
