@@ -1,0 +1,19 @@
+{
+  "id": "KAGGLE_USERNAME/fa23-bcs-116-food101-train",
+  "title": "FA23-BCS-116 Food101 Train",
+  "code_file": "train.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "dansbecker/food-101",
+    "KAGGLE_USERNAME/fa23-bcs-116-food101-batches",
+    "KAGGLE_USERNAME/fa23-bcs-116-food101-checkpoints"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
