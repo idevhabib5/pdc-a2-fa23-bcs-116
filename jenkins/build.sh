@@ -21,13 +21,17 @@ KAGGLE_USERNAME="${KAGGLE_USERNAME:-habiburrehman123}"
 DOCKERHUB_USER="${DOCKERHUB_USER:-habiiib}"
 
 mkdir -p "$HOME/.kaggle"
-# Prefer modern access_token (KGAT_*), then classic kaggle.json, then env vars.
-if [[ -n "${KAGGLE_API_TOKEN:-}" ]]; then
-  printf '%s\n' "$KAGGLE_API_TOKEN" > "$HOME/.kaggle/access_token"
-  chmod 600 "$HOME/.kaggle/access_token"
+TOKEN_FILE="$HOME/.kaggle/access_token"
+# Kaggle CLI 2.x expects KAGGLE_API_TOKEN to be a *file path*, not the raw KGAT string.
+# Jenkins Credentials may inject either the raw token or a path.
+if [[ -n "${KAGGLE_API_TOKEN:-}" && -f "${KAGGLE_API_TOKEN}" ]]; then
   export KAGGLE_API_TOKEN
-elif [[ -f "$HOME/.kaggle/access_token" ]]; then
-  export KAGGLE_API_TOKEN="$(tr -d '\r\n' < "$HOME/.kaggle/access_token")"
+elif [[ -n "${KAGGLE_API_TOKEN:-}" ]]; then
+  printf '%s\n' "$KAGGLE_API_TOKEN" > "$TOKEN_FILE"
+  chmod 600 "$TOKEN_FILE"
+  export KAGGLE_API_TOKEN="$TOKEN_FILE"
+elif [[ -f "$TOKEN_FILE" ]]; then
+  export KAGGLE_API_TOKEN="$TOKEN_FILE"
 elif [[ -f "$HOME/.kaggle/kaggle.json" ]]; then
   :
 elif [[ -n "${KAGGLE_KEY:-}" ]]; then
@@ -38,6 +42,7 @@ else
   exit 1
 fi
 export KAGGLE_USERNAME
+echo "==> Kaggle auth via KAGGLE_API_TOKEN=$KAGGLE_API_TOKEN"
 
 cd "$WORKSPACE"
 
