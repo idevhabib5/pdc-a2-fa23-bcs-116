@@ -23,13 +23,14 @@ STUDENT_ID = "FA23-BCS-116"
 SEED = 1927951798
 NUM_CLASSES = 101
 IMG_SIZE = 224
-BATCH_SIZE = 64
-NUM_WORKERS = 2
-FIRST_EPOCHS = 18
+BATCH_SIZE = 128
+NUM_WORKERS = 4
+FIRST_EPOCHS = 15
 RETRAIN_EPOCHS = 5
 RETRAIN_EXTRA = 30_000
 LR = 1e-3
 WEIGHT_DECAY = 1e-4
+USE_AMP = True  # mixed precision on T4×2 to keep train_minutes in [30, 90]
 
 # Kaggle input roots (dataset slug folders).
 INPUT_ROOT = Path("/kaggle/input")
@@ -63,19 +64,37 @@ def find_food101() -> Path:
     raise FileNotFoundError("Food-101 dataset not found under /kaggle/input")
 
 
+def _input_slug_dirs(slug: str) -> list[Path]:
+    """Kaggle may mount as /kaggle/input/<slug> or /kaggle/input/datasets/<user>/<slug>."""
+    found: list[Path] = []
+    direct = INPUT_ROOT / slug
+    if direct.exists():
+        found.append(direct)
+    datasets = INPUT_ROOT / "datasets"
+    if datasets.exists():
+        for p in datasets.glob(f"*/{slug}"):
+            if p.is_dir():
+                found.append(p)
+    for p in INPUT_ROOT.rglob(slug):
+        if p.is_dir() and p.name == slug and p not in found:
+            found.append(p)
+    return found
+
+
 def find_checkpoint_dir() -> Path | None:
     for name in (
         "fa23-bcs-116-food101-checkpoints",
         "food101-checkpoints",
         "checkpoints",
     ):
-        p = INPUT_ROOT / name
-        if p.exists():
+        for p in _input_slug_dirs(name):
             return p
-    # Any folder containing model.pt besides food-101
+    # Any folder containing model.pt besides the raw Food-101 image dataset
     for p in INPUT_ROOT.rglob("model.pt"):
-        if "food-101" not in str(p).lower():
-            return p.parent
+        low = str(p).lower().replace("\\", "/")
+        if "/food-101/" in low and "fa23-bcs-116" not in low:
+            continue
+        return p.parent
     return None
 
 
@@ -85,8 +104,7 @@ def find_batch_csv() -> Path | None:
         "food101-batches",
         "batches",
     ):
-        d = INPUT_ROOT / name
-        if d.exists():
+        for d in _input_slug_dirs(name):
             csvs = sorted(d.glob("*.csv"))
             if csvs:
                 return csvs[-1]
@@ -94,36 +112,57 @@ def find_batch_csv() -> Path | None:
     return sorted(csvs)[-1] if csvs else None
 
 
+def _is_official_food101_meta_split(path: Path) -> bool:
+    """Reject dansbecker/food-101 meta/{train,test}.txt (75750/25250)."""
+    parts = [x.lower() for x in path.parts]
+    if "meta" in parts and "food-101" in parts:
+        if "fa23-bcs-116" not in str(path).lower():
+            return True
+    return False
+
+
 def find_split_file(name: str) -> Path:
-    """Prefer repo splits uploaded with the kernel / dataset."""
+    """Prefer Appendix-A splits (seed 1927951798), never Food-101 meta splits."""
     script_dir = Path(__file__).resolve().parent if "__file__" in dir() else Path(".")
-    candidates = [
-        script_dir / name,
-        WORKING / name,
-        Path("/kaggle/working") / name,
-        Path(".") / name,
-        REPO_ROOT / name,
-    ]
+    candidates: list[Path] = []
+
     ckpt = find_checkpoint_dir()
     if ckpt:
-        candidates.insert(0, ckpt / name)
-    batch_root = INPUT_ROOT / "fa23-bcs-116-food101-batches"
-    if batch_root.exists():
-        candidates.append(batch_root / name)
-    # Also look for splits next to kernel source (when pushed with train.txt)
+        candidates.append(ckpt / name)
+    for d in _input_slug_dirs("fa23-bcs-116-food101-batches"):
+        candidates.append(d / name)
+    for d in _input_slug_dirs("fa23-bcs-116-food101-checkpoints"):
+        candidates.append(d / name)
+
+    candidates.extend(
+        [
+            script_dir / name,
+            WORKING / name,
+            Path("/kaggle/working") / name,
+            Path(".") / name,
+            REPO_ROOT / name,
+            Path("/kaggle/usr/lib") / name,
+            Path("/tmp") / name,
+        ]
+    )
     for p in Path("/kaggle/working").glob(f"**/{name}"):
         candidates.append(p)
-    kernel_src = Path("/kaggle/working")
-    # kernel files are copied to /kaggle/working on run
-    for base in [Path("/kaggle/usr/lib"), Path("/tmp"), Path(".")]:
-        candidates.append(base / name)
 
-    # Search input datasets for train.txt packaged with checkpoints/batches
+    # Last resort: any input copy that is NOT the official Food-101 meta split
     for p in INPUT_ROOT.rglob(name):
-        candidates.append(p)
+        if not _is_official_food101_meta_split(p):
+            candidates.append(p)
 
+    seen: set[Path] = set()
     for c in candidates:
-        if c.exists() and c.is_file():
+        try:
+            c = c.resolve()
+        except OSError:
+            continue
+        if c in seen:
+            continue
+        seen.add(c)
+        if c.exists() and c.is_file() and not _is_official_food101_meta_split(c):
             return c
     raise FileNotFoundError(f"{name} not found. Package train.txt/test.txt with the kernel or checkpoint dataset.")
 
@@ -174,9 +213,59 @@ def ids_to_labels(ids: list[str], class_to_idx: dict[str, int]) -> list[int]:
     return [class_to_idx[i.split("/")[0]] for i in ids]
 
 
+def find_imagenet_resnet50_weights() -> Path | None:
+    """Prefer vendored weights (Kaggle DNS to pytorch.org is flaky)."""
+    names = ("resnet50-0676ba61.pth", "resnet50.pth")
+    dirs = [
+        INPUT_ROOT / "fa23-bcs-116-food101-weights",
+        INPUT_ROOT / "fa23-bcs-116-food101-checkpoints",
+        INPUT_ROOT / "pytorch-pretrained-models",
+        WORKING,
+    ]
+    for d in dirs:
+        for name in names:
+            p = d / name
+            if p.is_file() and p.stat().st_size > 1_000_000:
+                return p
+    for name in names:
+        hits = sorted(INPUT_ROOT.rglob(name))
+        for p in hits:
+            if p.is_file() and p.stat().st_size > 1_000_000:
+                return p
+    return None
+
+
+def load_pretrained_resnet50() -> nn.Module:
+    local = find_imagenet_resnet50_weights()
+    if local is not None:
+        print(f"Loading ImageNet ResNet-50 from {local}")
+        model = models.resnet50(weights=None)
+        state = torch.load(local, map_location="cpu")
+        if isinstance(state, dict) and "state_dict" in state:
+            state = state["state_dict"]
+        model.load_state_dict(state, strict=True)
+        return model
+
+    last_err: Exception | None = None
+    for attempt in range(1, 6):
+        try:
+            print(f"Downloading ImageNet ResNet-50 (attempt {attempt}/5)...")
+            return models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V1)
+        except Exception as exc:  # noqa: BLE001 — network flakes on Kaggle
+            last_err = exc
+            print(f"pretrained download failed: {exc}")
+            time.sleep(min(2**attempt, 30))
+    raise RuntimeError(
+        "Could not load ImageNet ResNet-50 weights. "
+        "Attach fa23-bcs-116-food101-weights (resnet50-0676ba61.pth) or enable reliable internet."
+    ) from last_err
+
+
 def build_model(num_classes: int, pretrained: bool) -> nn.Module:
-    weights = models.ResNet50_Weights.IMAGENET1K_V1 if pretrained else None
-    model = models.resnet50(weights=weights)
+    if pretrained:
+        model = load_pretrained_resnet50()
+    else:
+        model = models.resnet50(weights=None)
     model.fc = nn.Linear(model.fc.in_features, num_classes)
     return model
 
@@ -203,25 +292,34 @@ def evaluate(model: nn.Module, loader: DataLoader, device: torch.device) -> floa
     return correct / max(total, 1)
 
 
-def train_one_epoch(model, loader, optim, criterion, device) -> float:
+def train_one_epoch(model, loader, optim, criterion, device, scaler=None) -> float:
     model.train()
     running = 0.0
     n = 0
+    amp_on = scaler is not None and device.type == "cuda"
     for x, y in loader:
-        x, y = x.to(device), y.to(device)
+        x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
         optim.zero_grad(set_to_none=True)
-        loss = criterion(model(x), y)
-        loss.backward()
-        optim.step()
+        if amp_on:
+            with torch.autocast(device_type="cuda", dtype=torch.float16):
+                loss = criterion(model(x), y)
+            scaler.scale(loss).backward()
+            scaler.step(optim)
+            scaler.update()
+        else:
+            loss = criterion(model(x), y)
+            loss.backward()
+            optim.step()
         running += loss.item() * y.size(0)
         n += y.size(0)
     return running / max(n, 1)
 
 
-def time_one_epoch(model, loader, optim, criterion, device) -> float:
-    torch.cuda.synchronize() if device.type == "cuda" else None
+def time_one_epoch(model, loader, optim, criterion, device, scaler=None) -> float:
+    if device.type == "cuda":
+        torch.cuda.synchronize()
     t0 = time.time()
-    train_one_epoch(model, loader, optim, criterion, device)
+    train_one_epoch(model, loader, optim, criterion, device, scaler=scaler)
     if device.type == "cuda":
         torch.cuda.synchronize()
     return time.time() - t0
@@ -260,9 +358,17 @@ def main() -> None:
     class_to_idx = {c: i for i, c in enumerate(classes)}
     OUT_CLASSES.write_text("\n".join(classes))
 
-    train_ids = [ln.strip() for ln in find_split_file("train.txt").read_text().splitlines() if ln.strip()]
-    test_ids = [ln.strip() for ln in find_split_file("test.txt").read_text().splitlines() if ln.strip()]
+    train_split = find_split_file("train.txt")
+    test_split = find_split_file("test.txt")
+    train_ids = [ln.strip() for ln in train_split.read_text().splitlines() if ln.strip()]
+    test_ids = [ln.strip() for ln in test_split.read_text().splitlines() if ln.strip()]
+    print(f"train_split={train_split} test_split={test_split}")
     print(f"train={len(train_ids)} test={len(test_ids)}")
+    if len(train_ids) != 70700 or len(test_ids) != 20200:
+        raise RuntimeError(
+            f"Expected Appendix-A split sizes train=70700 test=20200, got "
+            f"train={len(train_ids)} test={len(test_ids)} from {train_split} / {test_split}"
+        )
 
     ckpt_dir = find_checkpoint_dir()
     ckpt_path = None
@@ -286,13 +392,14 @@ def main() -> None:
     if ckpt_dir and (ckpt_dir / "metrics.json").exists():
         prev_metrics.update(json.loads((ckpt_dir / "metrics.json").read_text()))
 
-    build_num = os.environ.get("BUILD_NUMBER") or os.environ.get("KAGGLE_KERNEL_RUN_TYPE") or "1"
+    build_num = "1"
+    if os.environ.get("BUILD_NUMBER"):
+        build_num = os.environ["BUILD_NUMBER"].strip()
     # Prefer explicit BUILD_NUMBER file if Jenkins uploaded it
     for bp in [WORKING / "BUILD_NUMBER", Path("/kaggle/working/BUILD_NUMBER")]:
         if bp.exists():
             build_num = bp.read_text().strip()
             break
-    # Also check batch dataset
     if ckpt_dir and (ckpt_dir / "BUILD_NUMBER").exists():
         build_num = (ckpt_dir / "BUILD_NUMBER").read_text().strip()
 
@@ -340,19 +447,21 @@ def main() -> None:
 
     criterion = nn.CrossEntropyLoss()
 
+    scaler = torch.cuda.amp.GradScaler(enabled=USE_AMP and device.type == "cuda")
+
     # Speedup measurement on first run
     if not is_retrain and n_gpus >= 2:
         print("Timing 1-GPU vs 2-GPU single epoch...")
         m1 = build_model(NUM_CLASSES, pretrained=True).to(device)
         opt1 = torch.optim.AdamW(m1.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
-        t1 = time_one_epoch(m1, timing_loader, opt1, criterion, device)
+        t1 = time_one_epoch(m1, timing_loader, opt1, criterion, device, scaler=scaler)
         del m1, opt1
         torch.cuda.empty_cache()
 
         m2 = build_model(NUM_CLASSES, pretrained=True)
         m2 = nn.DataParallel(m2).to(device)
         opt2 = torch.optim.AdamW(m2.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
-        t2 = time_one_epoch(m2, timing_loader, opt2, criterion, device)
+        t2 = time_one_epoch(m2, timing_loader, opt2, criterion, device, scaler=scaler)
         del m2, opt2
         torch.cuda.empty_cache()
         speedup = {
@@ -371,7 +480,7 @@ def main() -> None:
 
     t_start = time.time()
     for ep in range(1, epochs + 1):
-        loss = train_one_epoch(model, train_loader, optim, criterion, device)
+        loss = train_one_epoch(model, train_loader, optim, criterion, device, scaler=scaler)
         sched.step()
         print(f"epoch {ep}/{epochs} loss={loss:.4f}")
     train_minutes = (time.time() - t_start) / 60.0

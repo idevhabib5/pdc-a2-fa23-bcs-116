@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Jenkins Freestyle Execute shell script for FA23-BCS-116 Food-101 pipeline.
-# Required Jenkins env / credentials:
-#   KAGGLE_USERNAME, KAGGLE_KEY (or ~/.kaggle/kaggle.json)
+# Required Jenkins env / credentials (Credentials Binding):
+#   KAGGLE_API_TOKEN (or KAGGLE_KEY + KAGGLE_USERNAME)
 #   DOCKERHUB_USER, DOCKERHUB_TOKEN
 #   APP_URL (default http://127.0.0.1:8000)
-#   IMAGE_NAME (default pdc/fa23-bcs-116-food101)
+#   IMAGE_NAME (default habiiib/fa23-bcs-116-food101)
+#   CONTAINER_NAME (default pdc-a2-fa23-bcs-116 — must match the live EC2 container)
 set -euo pipefail
 
 APP_URL="${APP_URL:-http://127.0.0.1:8000}"
 IMAGE_NAME="${IMAGE_NAME:-habiiib/fa23-bcs-116-food101}"
-CONTAINER_NAME="${CONTAINER_NAME:-food101}"
+CONTAINER_NAME="${CONTAINER_NAME:-pdc-a2-fa23-bcs-116}"
 HOST_PORT="${HOST_PORT:-8000}"
 BATCH_SLUG="${BATCH_SLUG:-fa23-bcs-116-food101-batches}"
 CKPT_SLUG="${CKPT_SLUG:-fa23-bcs-116-food101-checkpoints}"
@@ -41,7 +42,11 @@ export KAGGLE_USERNAME
 cd "$WORKSPACE"
 
 echo "==> Detecting batch files changed in latest commit"
-CHANGED="$(git diff --name-only HEAD~1 HEAD -- data/ || true)"
+# Prefer HEAD~1..HEAD (assignment). Fall back for shallow clones / first build.
+CHANGED="$(git diff --name-only HEAD~1 HEAD -- data/ 2>/dev/null || true)"
+if [[ -z "${CHANGED//[[:space:]]/}" ]]; then
+  CHANGED="$(git show --name-only --pretty='' HEAD -- data/ 2>/dev/null || true)"
+fi
 echo "$CHANGED"
 BATCH_FILE=""
 while IFS= read -r f; do
@@ -54,6 +59,13 @@ done <<< "$CHANGED"
 if [[ -z "$BATCH_FILE" ]]; then
   echo "No data/*.csv changed in latest commit — skipping retrain."
   exit 0
+fi
+
+# Basic CSV sanity (image_id,label required)
+HEADER="$(head -n1 "$WORKSPACE/$BATCH_FILE" | tr -d '\r')"
+if [[ "$HEADER" != "image_id,label" ]]; then
+  echo "Invalid batch CSV header (expected image_id,label): $HEADER"
+  exit 1
 fi
 
 echo "==> Batch file: $BATCH_FILE"

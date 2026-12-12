@@ -11,7 +11,8 @@
   "dataset_sources": [
     "dansbecker/food-101",
     "habiburrehman123/fa23-bcs-116-food101-batches",
-    "habiburrehman123/fa23-bcs-116-food101-checkpoints"
+    "habiburrehman123/fa23-bcs-116-food101-checkpoints",
+    "habiburrehman123/fa23-bcs-116-food101-weights"
   ],
   "competition_sources": [],
   "kernel_sources": [],
